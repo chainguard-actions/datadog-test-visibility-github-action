@@ -150,7 +150,7 @@ runs:
     - name: Download and run configuration script
       id: run-configuration-script
       run: |
-        mkdir -p $GITHUB_WORKSPACE/.datadog
+        mkdir -p "$GITHUB_WORKSPACE/.datadog"
 
         if [ "$GITHUB_WORKSPACE" != "/github/workspace" ] && mkdir -p /github/workspace >/dev/null 2>&1; then
           # See https://docs.github.com/en/actions/creating-actions/creating-a-docker-container-action#accessing-files-created-by-a-container-action
@@ -158,11 +158,11 @@ runs:
           # When running a "regular", the workspace path varies.
           # The symlink trick below is needed to make the same path /github/workspace/.datadog available for all types of actions
           if [ ! -e /github/workspace/.datadog ]; then
-            ln -s $GITHUB_WORKSPACE/.datadog /github/workspace/.datadog
+            ln -s "$GITHUB_WORKSPACE/.datadog" /github/workspace/.datadog
           fi
           export DD_TRACER_FOLDER=/github/workspace/.datadog
         else
-          export DD_TRACER_FOLDER=$GITHUB_WORKSPACE/.datadog
+          export DD_TRACER_FOLDER="$GITHUB_WORKSPACE/.datadog"
         fi
 
         script_filepath="install_test_visibility.sh"
@@ -211,7 +211,7 @@ runs:
           exit 1
         fi
 
-        chmod +x $script_filepath
+        chmod +x "$script_filepath"
         script_env_filepath="$(mktemp)"
         trap 'rm -f "$script_env_filepath"' EXIT
 
@@ -220,7 +220,50 @@ runs:
         }
 
         retry run_configuration_script
-        cat "$script_env_filepath" >> "$GITHUB_ENV"
+        # Re-emit each NAME=VALUE (or NAME<<DELIM multi-line block) produced by the
+        # installer with a random, per-run heredoc delimiter so that no value can
+        # inject additional environment variables into $GITHUB_ENV.
+        {
+          in_block=""
+          block_name=""
+          block_delim=""
+          block_value=""
+          while IFS= read -r line || [ -n "$line" ]; do
+            line="${line%$'\r'}"
+            if [ -n "$in_block" ]; then
+              if [ "$line" = "$block_delim" ]; then
+                eof="EOF_$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+                printf '%s<<%s\n%s\n%s\n' "$block_name" "$eof" "$block_value" "$eof"
+                in_block=""
+                block_value=""
+              elif [ "$block_started" = "0" ]; then
+                block_value="$line"
+                block_started=1
+              else
+                block_value="$block_value"$'\n'"$line"
+              fi
+              continue
+            fi
+            [ -z "$line" ] && continue
+            if [[ "$line" =~ ^([A-Za-z_][A-Za-z0-9_]*)\<\<(.+)$ ]]; then
+              block_name="${BASH_REMATCH[1]}"
+              block_delim="${BASH_REMATCH[2]}"
+              block_value=""
+              block_started=0
+              in_block=1
+            elif [[ "$line" =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]]; then
+              eof="EOF_$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+              printf '%s<<%s\n%s\n%s\n' "${BASH_REMATCH[1]}" "$eof" "${BASH_REMATCH[2]}" "$eof"
+            else
+              >&2 echo "Error: unexpected line in configuration script output"
+              exit 1
+            fi
+          done < "$script_env_filepath"
+          if [ -n "$in_block" ]; then
+            >&2 echo "Error: unterminated multi-line value in configuration script output"
+            exit 1
+          fi
+        } >> "$GITHUB_ENV"
       shell: bash
       env:
         DD_CIVISIBILITY_INSTRUMENTATION_LANGUAGES: ${{ inputs.languages }}
@@ -297,8 +340,8 @@ runs:
         echo "---" >> $GITHUB_STEP_SUMMARY
 
         if [ "$INPUT_PRINT_GITHUB_STEP_SUMMARY" == "false" ]; then
-          cat $GITHUB_STEP_SUMMARY
-          rm -f $GITHUB_STEP_SUMMARY
+          cat "$GITHUB_STEP_SUMMARY"
+          rm -f "$GITHUB_STEP_SUMMARY"
         fi
       shell: bash
       env:
