@@ -1,0 +1,65 @@
+name: Test summary printed to console
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      # With print-github-step-summary=false the action runs
+      # `rm -f $GITHUB_STEP_SUMMARY`. Real runners tolerate a missing summary
+      # file, but act errors ("Could not find the file .../SUMMARY.md") when it
+      # collects the summary after the step, failing the job. To emulate the
+      # runner's tolerance, keep a detached background loop that re-creates an
+      # (empty) summary file whenever it disappears.
+      - name: Keep step summary file present (act limitation workaround)
+        run: |
+          SUMMARY_PATH="$GITHUB_STEP_SUMMARY"
+          echo "summary path: $SUMMARY_PATH"
+          echo "SUMMARY_PATH=$SUMMARY_PATH" >> "$GITHUB_ENV"
+          setsid nohup bash -c "while true; do [ -e '$SUMMARY_PATH' ] || touch '$SUMMARY_PATH' 2>/dev/null; sleep 0.01; done" >/dev/null 2>&1 < /dev/null &
+          echo "$!" > /tmp/summary-keeper.pid
+          sleep 1
+      - id: action
+        uses: .
+        with:
+          languages: js
+          api_key: dummy
+          print-github-step-summary: 'false'
+      - name: Assert tracer configured and summary not written to step summary
+        env:
+          OUTCOME: ${{ steps.action.outcome }}
+        run: |
+          echo "outcome: $OUTCOME"
+          echo "DD_TRACER_VERSION_JS=$DD_TRACER_VERSION_JS"
+          echo "DD_API_KEY=$DD_API_KEY"
+          echo "DD_CIVISIBILITY_AUTO_INSTRUMENTATION_PROVIDER=$DD_CIVISIBILITY_AUTO_INSTRUMENTATION_PROVIDER"
+          if [ "$OUTCOME" != "success" ]; then
+            echo "FAIL: unexpected outcome '$OUTCOME'"
+            exit 1
+          fi
+          if [ "$DD_TRACER_VERSION_JS" != "6.27.0" ]; then
+            echo "FAIL: expected DD_TRACER_VERSION_JS=6.27.0"
+            exit 1
+          fi
+          if [ "$DD_API_KEY" != "dummy" ]; then
+            echo "FAIL: expected DD_API_KEY=dummy"
+            exit 1
+          fi
+          if [ "$DD_CIVISIBILITY_AUTO_INSTRUMENTATION_PROVIDER" != "github" ]; then
+            echo "FAIL: expected provider github"
+            exit 1
+          fi
+          if [ -f "$SUMMARY_PATH" ] && grep -q "Installed Test Visibility libraries" "$SUMMARY_PATH"; then
+            echo "FAIL: summary was left in the step summary file despite print-github-step-summary=false"
+            cat "$SUMMARY_PATH"
+            exit 1
+          fi
+          echo "PASS"
+      - name: Stop summary keeper
+        if: always()
+        run: |
+          if [ -f /tmp/summary-keeper.pid ]; then
+            kill -- -"$(cat /tmp/summary-keeper.pid)" 2>/dev/null || kill "$(cat /tmp/summary-keeper.pid)" 2>/dev/null || true
+          fi
+          touch "$GITHUB_STEP_SUMMARY" 2>/dev/null || true

@@ -1,0 +1,22 @@
+name: Test custom JS tracer version
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - id: action
+        uses: .
+        with:
+          languages: js
+          api_key: dummy
+          js-tracer-version: '5.40.0'
+      - name: Assert requested JS tracer version installed
+        run: |
+          echo "DD_TRACER_VERSION_JS=$DD_TRACER_VERSION_JS"
+          if [ "$DD_TRACER_VERSION_JS" != "5.40.0" ]; then
+            echo "FAIL: expected DD_TRACER_VERSION_JS=5.40.0"
+            exit 1
+          fi
+          echo "PASS"

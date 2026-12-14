@@ -1,0 +1,52 @@
+name: Test JS basic usage
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - id: action
+        uses: .
+        with:
+          languages: js
+          api_key: dummy
+      - name: Assert JS tracer installed and env configured
+        run: |
+          echo "DD_TRACER_VERSION_JS=$DD_TRACER_VERSION_JS"
+          echo "DD_API_KEY=$DD_API_KEY"
+          echo "DD_SITE=$DD_SITE"
+          echo "DD_CIVISIBILITY_AUTO_INSTRUMENTATION_PROVIDER=$DD_CIVISIBILITY_AUTO_INSTRUMENTATION_PROVIDER"
+          echo "DD_CIVISIBILITY_ENABLED=$DD_CIVISIBILITY_ENABLED"
+          echo "DD_TRACE_PACKAGE=$DD_TRACE_PACKAGE"
+          fail=0
+          if [ "$DD_TRACER_VERSION_JS" != "6.27.0" ]; then
+            echo "FAIL: expected DD_TRACER_VERSION_JS=6.27.0"; fail=1
+          fi
+          if [ "$DD_API_KEY" != "dummy" ]; then
+            echo "FAIL: expected DD_API_KEY=dummy"; fail=1
+          fi
+          if [ "$DD_SITE" != "datadoghq.com" ]; then
+            echo "FAIL: expected DD_SITE=datadoghq.com"; fail=1
+          fi
+          if [ "$DD_CIVISIBILITY_AUTO_INSTRUMENTATION_PROVIDER" != "github" ]; then
+            echo "FAIL: expected provider github"; fail=1
+          fi
+          if [ "$DD_CIVISIBILITY_ENABLED" != "true" ]; then
+            echo "FAIL: expected DD_CIVISIBILITY_ENABLED=true"; fail=1
+          fi
+          case "$DD_TRACE_PACKAGE" in
+            *dd-trace*) ;;
+            *) echo "FAIL: DD_TRACE_PACKAGE does not reference dd-trace"; fail=1 ;;
+          esac
+          if [ ! -d "$GITHUB_WORKSPACE/.datadog" ]; then
+            echo "FAIL: .datadog folder missing"; fail=1
+          fi
+          if [ ! -d "$GITHUB_WORKSPACE/.datadog/lib/node_modules/dd-trace" ]; then
+            echo "FAIL: dd-trace package not installed under .datadog"; fail=1
+          fi
+          if [ -n "$DD_TRACER_VERSION_JAVA" ] || [ -n "$DD_TRACER_VERSION_PYTHON" ]; then
+            echo "FAIL: unexpected other tracers installed"; fail=1
+          fi
+          [ "$fail" = "0" ] || exit 1
+          echo "PASS"

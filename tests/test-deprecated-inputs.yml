@@ -1,0 +1,25 @@
+name: Test deprecated inputs (api-key, service-name)
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - id: action
+        uses: .
+        with:
+          languages: js
+          api_key: new-key
+          api-key: legacy-key
+          service: new-service
+          service-name: legacy-service
+      - name: Assert deprecated aliases take precedence
+        run: |
+          echo "DD_API_KEY=$DD_API_KEY"
+          echo "DD_SERVICE=$DD_SERVICE"
+          fail=0
+          [ "$DD_API_KEY" = "legacy-key" ] || { echo "FAIL: expected DD_API_KEY=legacy-key"; fail=1; }
+          [ "$DD_SERVICE" = "legacy-service" ] || { echo "FAIL: expected DD_SERVICE=legacy-service"; fail=1; }
+          [ "$fail" = "0" ] || exit 1
+          echo "PASS"

@@ -1,0 +1,27 @@
+name: Test custom site and service
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - id: action
+        uses: .
+        with:
+          languages: js
+          api_key: dummy-key
+          site: datadoghq.eu
+          service: my-test-service
+      - name: Assert site and service propagated
+        run: |
+          echo "DD_SITE=$DD_SITE"
+          echo "DD_SERVICE=$DD_SERVICE"
+          echo "DD_API_KEY=$DD_API_KEY"
+          fail=0
+          [ "$DD_SITE" = "datadoghq.eu" ] || { echo "FAIL: expected DD_SITE=datadoghq.eu"; fail=1; }
+          [ "$DD_SERVICE" = "my-test-service" ] || { echo "FAIL: expected DD_SERVICE=my-test-service"; fail=1; }
+          [ "$DD_API_KEY" = "dummy-key" ] || { echo "FAIL: expected DD_API_KEY=dummy-key"; fail=1; }
+          [ "$DD_TRACER_VERSION_JS" = "6.27.0" ] || { echo "FAIL: expected JS tracer 6.27.0, got '$DD_TRACER_VERSION_JS'"; fail=1; }
+          [ "$fail" = "0" ] || exit 1
+          echo "PASS"
